@@ -23,3 +23,10 @@ Grant this once from a PC with ADB; the app then switches its own service back o
 ```
 adb shell pm grant com.splitstart.app android.permission.WRITE_SECURE_SETTINGS
 ```
+
+# CarHotspot (phone app)
+
+Install `CarHotspot.apk` on your **phone**. When the phone connects to the car's Bluetooth it opens
+Quick Settings and taps the **Hotspot** tile. If the phone is locked at that moment, it does it as soon
+as you unlock. Setup: allow Bluetooth access → turn on CarHotspot in Accessibility → pick your car from
+paired devices → Save → Test (with hotspot off).

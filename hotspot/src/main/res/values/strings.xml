@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_desc">CarHotspot opens Quick Settings and taps the Hotspot tile when your phone connects to your car\'s Bluetooth. It reads nothing else.</string>
+</resources>

@@ -24,19 +24,23 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug :hotspot:assembleDebug --no-daemon
 
       - name: Rename
-        run: cp app/build/outputs/apk/debug/app-debug.apk SplitStart.apk
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk SplitStart.apk
+          cp hotspot/build/outputs/apk/debug/hotspot-debug.apk CarHotspot.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: SplitStart-apk
-          path: SplitStart.apk
+          path: |
+            SplitStart.apk
+            CarHotspot.apk
 
       - name: Publish as "latest" release (easy download link)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest SplitStart.apk --title "SplitStart (latest build)" --notes "Built from ${GITHUB_SHA::7}"
+          gh release create latest SplitStart.apk CarHotspot.apk --title "SplitStart + CarHotspot (latest build)" --notes "Built from ${GITHUB_SHA::7}"
