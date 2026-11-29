@@ -20,6 +20,7 @@ public class MainActivity extends Activity {
     private Prefs prefs;
     private EditText label, allApps, x, y, delay, cooldown;
     private CheckBox screenOn;
+    private EditText after;
     private TextView status, log;
 
     @Override protected void onCreate(Bundle b) {
@@ -45,6 +46,17 @@ public class MainActivity extends Activity {
         y        = field(root, "Fallback: All apps icon Y", String.valueOf(prefs.gridY()), true);
         delay    = field(root, "Wait after start (seconds)", String.valueOf(prefs.delaySec()), true);
         cooldown = field(root, "Screen-on cooldown (minutes)", String.valueOf(prefs.cooldownMin()), true);
+
+        TextView ah = new TextView(this);
+        ah.setText("After the split opens, tap these in order (one per line, exactly as shown on screen; "
+                + "'wait 3' pauses 3 s). Example:\nPlaylists\nMy Songs\nShuffle");
+        ah.setPadding(0, dp(10), 0, 0);
+        root.addView(ah);
+        after = new EditText(this);
+        after.setText(prefs.afterSteps());
+        after.setMinLines(3);
+        after.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        root.addView(after);
 
         screenOn = new CheckBox(this);
         screenOn.setText("Also run when the screen turns on (after the cooldown)");
@@ -85,6 +97,7 @@ public class MainActivity extends Activity {
     private void save() {
         prefs.save(label.getText().toString().trim(), allApps.getText().toString().trim(),
                 num(x, 1866), num(y, 798), num(delay, 20), num(cooldown, 30), screenOn.isChecked());
+        prefs.setAfterSteps(after.getText().toString());
     }
 
     private int num(EditText e, int def) {

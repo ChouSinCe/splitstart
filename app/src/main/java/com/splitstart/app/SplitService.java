@@ -37,6 +37,8 @@ public class SplitService extends AccessibilityService {
     // wall clock right after boot (no clock battery) can't block the run.
     private static long lastRunElapsed = -1;
     private int attempt;
+    private String[] steps = new String[0];
+    private int stepIdx, stepTry;
 
     private final BroadcastReceiver screenOn = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
@@ -116,7 +118,7 @@ public class SplitService extends AccessibilityService {
 
     private void stepAllApps() {
         // If the shortcut is already visible (e.g. on the home screen), tap it directly.
-        if (clickByText(prefs.label())) { finish("Tapped shortcut on home screen"); return; }
+        if (clickByText(prefs.label())) { afterSplit("Tapped shortcut on home screen"); return; }
 
         if (clickByText(prefs.allAppsText())) {
             prefs.log("Tapped '" + prefs.allAppsText() + "'");
@@ -128,12 +130,48 @@ public class SplitService extends AccessibilityService {
     }
 
     private void stepShortcut() {
-        if (clickByText(prefs.label())) { finish("Tapped '" + prefs.label() + "' - done"); return; }
+        if (clickByText(prefs.label())) { afterSplit("Tapped '" + prefs.label() + "'"); return; }
         attempt++;
         if (attempt > 4) { finish("Could not find '" + prefs.label() + "'"); return; }
         prefs.log("Shortcut not visible, next page (" + attempt + ")");
         nextPage();
         H.postDelayed(this::stepShortcut, 1800);
+    }
+
+    /** Split screen is opening; now run the optional extra taps (e.g. VLC Playlists -> Shuffle). */
+    private void afterSplit(String msg) {
+        prefs.log(msg);
+        java.util.List<String> list = new java.util.ArrayList<>();
+        for (String line : prefs.afterSteps().split("\\r?\\n")) {
+            String t = line.trim();
+            if (!t.isEmpty()) list.add(t);
+        }
+        steps = list.toArray(new String[0]);
+        if (steps.length == 0) { finish("Done"); return; }
+        stepIdx = 0;
+        stepTry = 0;
+        H.postDelayed(this::stepExtra, 4000); // give the apps time to load
+    }
+
+    private void stepExtra() {
+        if (stepIdx >= steps.length) { finish("Done (all extra taps)"); return; }
+        String t = steps[stepIdx];
+        if (t.toLowerCase().startsWith("wait ")) {
+            int sec = 2;
+            try { sec = Integer.parseInt(t.substring(5).trim()); } catch (Exception ignored) { }
+            prefs.log("Wait " + sec + "s");
+            stepIdx++; stepTry = 0;
+            H.postDelayed(this::stepExtra, sec * 1000L);
+            return;
+        }
+        if (clickByText(t)) {
+            prefs.log("Tapped '" + t + "'");
+            stepIdx++; stepTry = 0;
+            H.postDelayed(this::stepExtra, 2000);
+            return;
+        }
+        if (++stepTry > 6) { finish("Could not find '" + t + "' - stopped"); return; }
+        H.postDelayed(this::stepExtra, 1500);
     }
 
     private void finish(String msg) {

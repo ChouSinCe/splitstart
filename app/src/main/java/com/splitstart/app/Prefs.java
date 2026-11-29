@@ -26,6 +26,9 @@ final class Prefs {
     int delaySec()       { return sp.getInt("delaySec", 20); }
     int cooldownMin()    { return sp.getInt("cooldownMin", 30); }
     boolean onScreenOn() { return sp.getBoolean("onScreenOn", true); }
+    /** Extra taps after the split opens, one label per line (e.g. Playlists / My songs / Shuffle). */
+    String afterSteps()  { return sp.getString("afterSteps", ""); }
+    void setAfterSteps(String v) { sp.edit().putString("afterSteps", v).apply(); }
     long lastRun()       { return sp.getLong("lastRun", 0); }
 
     void save(String label, String allApps, int x, int y, int delay, int cooldown, boolean screenOn) {
