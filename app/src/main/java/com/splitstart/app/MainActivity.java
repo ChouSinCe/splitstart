@@ -49,7 +49,8 @@ public class MainActivity extends Activity {
 
         TextView ah = new TextView(this);
         ah.setText("After the split opens, tap these in order (one per line, exactly as shown on screen; "
-                + "'wait 3' pauses 3 s). Example:\nPlaylists\nMy Songs\nShuffle");
+                + "'wait 3' pauses 3 s, 'menu: Name' taps the three-dot button of that item, 'tap X,Y' taps a spot). "
+                + "Example for VLC:\nPlaylists\nmenu: All\nShuffle");
         ah.setPadding(0, dp(10), 0, 0);
         root.addView(ah);
         after = new EditText(this);

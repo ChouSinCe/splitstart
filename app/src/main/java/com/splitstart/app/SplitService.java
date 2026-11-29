@@ -164,7 +164,18 @@ public class SplitService extends AccessibilityService {
             H.postDelayed(this::stepExtra, sec * 1000L);
             return;
         }
-        if (clickByText(t)) {
+        boolean ok;
+        String lower = t.toLowerCase();
+        if (lower.startsWith("tap ")) {                       // tap 315,198
+            String[] xy = t.substring(4).split("[,\\s]+");
+            try { tap(Float.parseFloat(xy[0]), Float.parseFloat(xy[1])); ok = true; }
+            catch (Exception e) { finish("Bad step '" + t + "' (use: tap X,Y)"); return; }
+        } else if (lower.startsWith("menu:") || lower.startsWith("menu ")) { // menu: All
+            ok = clickMenuOf(t.substring(5).trim());
+        } else {
+            ok = clickByText(t);
+        }
+        if (ok) {
             prefs.log("Tapped '" + t + "'");
             stepIdx++; stepTry = 0;
             H.postDelayed(this::stepExtra, 2000);
@@ -240,6 +251,41 @@ public class SplitService extends AccessibilityService {
             }
         }
         return false;
+    }
+
+    /** Taps the "more" (three dots) button that belongs to the item labelled `label`. */
+    private boolean clickMenuOf(String label) {
+        String target = norm(label);
+        for (AccessibilityNodeInfo root : roots()) {
+            AccessibilityNodeInfo hit = find(root, target);
+            if (hit == null || !hit.isVisibleToUser()) continue;
+            AccessibilityNodeInfo p = hit;
+            for (int up = 0; up < 4 && p != null; up++) {
+                AccessibilityNodeInfo more = findMore(p);
+                if (more != null) {
+                    if (more.isClickable() && more.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                    Rect b = new Rect();
+                    more.getBoundsInScreen(b);
+                    tap(b.centerX(), b.centerY());
+                    return true;
+                }
+                p = p.getParent();
+            }
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findMore(AccessibilityNodeInfo n) {
+        if (n == null) return null;
+        String id = n.getViewIdResourceName() == null ? "" : n.getViewIdResourceName().toLowerCase();
+        String d = norm(n.getContentDescription());
+        if (n.isVisibleToUser() && (id.contains("more") || id.contains("menu") || id.contains("option")
+                || d.contains("more") || d.contains("option"))) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = findMore(n.getChild(i));
+            if (hit != null) return hit;
+        }
+        return null;
     }
 
     private void nextPage() {
