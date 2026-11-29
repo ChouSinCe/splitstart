@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
         root.addView(button("2. Save", v -> { save(); toast("Saved"); }));
         root.addView(button("3. Test now (runs in 3 s)", v -> {
             save();
-            prefs.setLastRun(0);
+            SplitService.resetGuard();
             if (SplitService.trigger("test", true, 3)) toast("Running - hands off the screen");
             else toast("Accessibility service is OFF - do step 1");
         }));

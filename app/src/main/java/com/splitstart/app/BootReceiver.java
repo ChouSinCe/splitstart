@@ -11,6 +11,6 @@ public class BootReceiver extends BroadcastReceiver {
         if (A11y.ensureEnabled(c)) p.log("Re-enabled accessibility service");
         // The service also starts the sequence itself when it connects after boot;
         // the 90 s guard stops it running twice.
-        SplitService.trigger("boot", true, -1);
+        SplitService.triggerWhenReady(p, "boot", 45);
     }
 }

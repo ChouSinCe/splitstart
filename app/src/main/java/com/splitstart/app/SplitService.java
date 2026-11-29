@@ -10,6 +10,7 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -32,6 +33,9 @@ public class SplitService extends AccessibilityService {
 
     private Prefs prefs;
     private boolean running;
+    // In-memory and based on time since boot, so a restart always starts fresh and a wrong
+    // wall clock right after boot (no clock battery) can't block the run.
+    private static long lastRunElapsed = -1;
     private int attempt;
 
     private final BroadcastReceiver screenOn = new BroadcastReceiver() {
@@ -41,6 +45,18 @@ public class SplitService extends AccessibilityService {
     };
 
     static boolean isActive() { return instance != null; }
+
+    /** For the Test button: forget the last run so it can run straight away. */
+    static void resetGuard() { lastRunElapsed = -1; }
+
+    private static final Handler RETRY = new Handler(Looper.getMainLooper());
+
+    /** Trigger now, or keep retrying every 2 s for up to 90 s until the service is connected. */
+    static void triggerWhenReady(Prefs p, String reason, int tries) {
+        if (trigger(reason, true, -1)) return;
+        if (tries <= 0) { p.log("Service never connected (" + reason + ")"); return; }
+        RETRY.postDelayed(() -> triggerWhenReady(p, reason, tries - 1), 2000);
+    }
 
     /** Entry point for every trigger. delayOverrideSec < 0 means use the saved delay. */
     static boolean trigger(String reason, boolean ignoreCooldown, int delayOverrideSec) {
@@ -57,7 +73,7 @@ public class SplitService extends AccessibilityService {
         prefs.log("Service connected");
         registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
         // On a real boot the system binds this service, so this doubles as a boot trigger.
-        start("service start", false, -1);
+        start("service start", true, -1);
     }
 
     @Override public boolean onUnbind(Intent intent) {
@@ -73,19 +89,20 @@ public class SplitService extends AccessibilityService {
     // ---------------------------------------------------------------- sequence
 
     private void start(String reason, boolean ignoreCooldown, int delayOverrideSec) {
-        long now = System.currentTimeMillis();
-        long since = now - prefs.lastRun();
+        long now = SystemClock.elapsedRealtime();
+        boolean ranThisBoot = lastRunElapsed >= 0;
+        long since = ranThisBoot ? now - lastRunElapsed : Long.MAX_VALUE;
         if (running || since < RUN_GUARD_MS) {
-            prefs.log("Skip (" + reason + "): already ran " + (since / 1000) + "s ago");
+            prefs.log("Skip (" + reason + "): already running/ran " + (since / 1000) + "s ago");
             return;
         }
-        if (!ignoreCooldown && since < prefs.cooldownMin() * 60_000L) {
+        if (!ignoreCooldown && ranThisBoot && since < prefs.cooldownMin() * 60_000L) {
             prefs.log("Skip (" + reason + "): cooldown, last run " + (since / 60000) + " min ago");
             return;
         }
         running = true;
         attempt = 0;
-        prefs.setLastRun(now);
+        lastRunElapsed = now;
         int delay = delayOverrideSec >= 0 ? delayOverrideSec : prefs.delaySec();
         prefs.log("Start (" + reason + "), waiting " + delay + "s");
         H.postDelayed(this::stepHome, delay * 1000L);
