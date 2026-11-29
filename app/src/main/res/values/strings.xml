@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_desc">SplitStart taps your split-screen shortcut after the head unit starts. It only taps Home, All apps and your shortcut; it reads no other data.</string>
+</resources>

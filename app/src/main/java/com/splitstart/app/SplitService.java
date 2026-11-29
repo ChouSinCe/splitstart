@@ -1,0 +1,223 @@
+package com.splitstart.app;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.DisplayMetrics;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Does what the MacroDroid macro did:
+ *   wait -> Home -> tap "All apps" -> find the split shortcut (swiping pages if needed) -> tap it.
+ *
+ * Triggers: the service connecting at boot, BOOT_COMPLETED, the head unit's
+ * "Bootup APP" launching RunActivity, and (optionally) screen-on after a cooldown.
+ */
+public class SplitService extends AccessibilityService {
+
+    private static SplitService instance;
+    private static final Handler H = new Handler(Looper.getMainLooper());
+    private static final long RUN_GUARD_MS = 90_000; // ignore duplicate triggers within 90 s
+
+    private Prefs prefs;
+    private boolean running;
+    private int attempt;
+
+    private final BroadcastReceiver screenOn = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (prefs.onScreenOn()) trigger("screen on", false, -1);
+        }
+    };
+
+    static boolean isActive() { return instance != null; }
+
+    /** Entry point for every trigger. delayOverrideSec < 0 means use the saved delay. */
+    static boolean trigger(String reason, boolean ignoreCooldown, int delayOverrideSec) {
+        SplitService s = instance;
+        if (s == null) return false;
+        s.start(reason, ignoreCooldown, delayOverrideSec);
+        return true;
+    }
+
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+        prefs = new Prefs(this);
+        prefs.log("Service connected");
+        registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+        // On a real boot the system binds this service, so this doubles as a boot trigger.
+        start("service start", false, -1);
+    }
+
+    @Override public boolean onUnbind(Intent intent) {
+        instance = null;
+        try { unregisterReceiver(screenOn); } catch (Exception ignored) { }
+        if (prefs != null) prefs.log("Service stopped");
+        return super.onUnbind(intent);
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+    @Override public void onInterrupt() { }
+
+    // ---------------------------------------------------------------- sequence
+
+    private void start(String reason, boolean ignoreCooldown, int delayOverrideSec) {
+        long now = System.currentTimeMillis();
+        long since = now - prefs.lastRun();
+        if (running || since < RUN_GUARD_MS) {
+            prefs.log("Skip (" + reason + "): already ran " + (since / 1000) + "s ago");
+            return;
+        }
+        if (!ignoreCooldown && since < prefs.cooldownMin() * 60_000L) {
+            prefs.log("Skip (" + reason + "): cooldown, last run " + (since / 60000) + " min ago");
+            return;
+        }
+        running = true;
+        attempt = 0;
+        prefs.setLastRun(now);
+        int delay = delayOverrideSec >= 0 ? delayOverrideSec : prefs.delaySec();
+        prefs.log("Start (" + reason + "), waiting " + delay + "s");
+        H.postDelayed(this::stepHome, delay * 1000L);
+    }
+
+    private void stepHome() {
+        performGlobalAction(GLOBAL_ACTION_HOME);
+        prefs.log("Home");
+        H.postDelayed(this::stepAllApps, 3000);
+    }
+
+    private void stepAllApps() {
+        // If the shortcut is already visible (e.g. on the home screen), tap it directly.
+        if (clickByText(prefs.label())) { finish("Tapped shortcut on home screen"); return; }
+
+        if (clickByText(prefs.allAppsText())) {
+            prefs.log("Tapped '" + prefs.allAppsText() + "'");
+        } else {
+            tap(prefs.gridX(), prefs.gridY());
+            prefs.log("Tapped grid icon at " + prefs.gridX() + "," + prefs.gridY());
+        }
+        H.postDelayed(this::stepShortcut, 2500);
+    }
+
+    private void stepShortcut() {
+        if (clickByText(prefs.label())) { finish("Tapped '" + prefs.label() + "' - done"); return; }
+        attempt++;
+        if (attempt > 4) { finish("Could not find '" + prefs.label() + "'"); return; }
+        prefs.log("Shortcut not visible, next page (" + attempt + ")");
+        nextPage();
+        H.postDelayed(this::stepShortcut, 1800);
+    }
+
+    private void finish(String msg) {
+        prefs.log(msg);
+        running = false;
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private List<AccessibilityNodeInfo> roots() {
+        List<AccessibilityNodeInfo> out = new ArrayList<>();
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null) out.add(r);
+            }
+        } catch (Exception ignored) { }
+        if (out.isEmpty()) {
+            AccessibilityNodeInfo r = getRootInActiveWindow();
+            if (r != null) out.add(r);
+        }
+        return out;
+    }
+
+    private static String norm(CharSequence cs) {
+        if (cs == null) return "";
+        return cs.toString().replaceAll("\\s+", "").toLowerCase();
+    }
+
+    /** Exact match, or a label the launcher cut short with "..." / an ellipsis. */
+    private static boolean matches(String shown, String target) {
+        if (shown.isEmpty()) return false;
+        if (shown.equals(target)) return true;
+        String cut = shown.replace("\u2026", "").replace("...", "");
+        return cut.length() >= 5 && !cut.equals(shown) && target.startsWith(cut);
+    }
+
+    private AccessibilityNodeInfo find(AccessibilityNodeInfo n, String target) {
+        if (n == null) return null;
+        if (matches(norm(n.getText()), target) || matches(norm(n.getContentDescription()), target)) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = find(n.getChild(i), target);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    /** Finds a visible node whose text/description matches (ignoring case and spaces) and taps it. */
+    private boolean clickByText(String text) {
+        String target = norm(text);
+        if (target.isEmpty()) return false;
+        for (AccessibilityNodeInfo root : roots()) {
+            AccessibilityNodeInfo hit = find(root, target);
+            if (hit == null || !hit.isVisibleToUser()) continue;
+            // Prefer a real tap on the centre of the item; launchers react to it most reliably.
+            Rect b = new Rect();
+            hit.getBoundsInScreen(b);
+            if (b.width() > 0 && b.height() > 0) {
+                // Labels sit under the icon, so aim a little above the text.
+                int y = Math.max(1, b.centerY() - b.height());
+                AccessibilityNodeInfo p = hit;
+                while (p != null && !p.isClickable()) p = p.getParent();
+                if (p != null) { p.performAction(AccessibilityNodeInfo.ACTION_CLICK); return true; }
+                tap(b.centerX(), y);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void nextPage() {
+        for (AccessibilityNodeInfo root : roots()) {
+            AccessibilityNodeInfo s = findScrollable(root);
+            if (s != null && s.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return;
+        }
+        DisplayMetrics m = getResources().getDisplayMetrics();
+        swipe(m.widthPixels * 0.75f, m.heightPixels * 0.5f, m.widthPixels * 0.2f, m.heightPixels * 0.5f);
+    }
+
+    private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo n) {
+        if (n == null) return null;
+        if (n.isScrollable()) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = findScrollable(n.getChild(i));
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    private void tap(float x, float y) {
+        Path p = new Path();
+        p.moveTo(x, y);
+        dispatchGesture(new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(p, 0, 80)).build(), null, null);
+    }
+
+    private void swipe(float x1, float y1, float x2, float y2) {
+        Path p = new Path();
+        p.moveTo(x1, y1);
+        p.lineTo(x2, y2);
+        dispatchGesture(new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(p, 0, 350)).build(), null, null);
+    }
+}
